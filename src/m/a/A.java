@@ -4,8 +4,6 @@ import android.app.*;
 import android.content.*;
 import android.media.*;
 import android.os.*;
-import android.net.Uri;
-import android.provider.Settings;
 import android.widget.Toast;
 import java.util.Calendar;
 
@@ -14,10 +12,6 @@ public class A extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         set(this);
-        try {
-            if (!((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()))
-                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
-        } catch (Exception ignored) {}
         Toast.makeText(this, "6:30 & 7:30 Set", Toast.LENGTH_SHORT).show();
         finish();
     }
@@ -58,10 +52,8 @@ public class A extends Activity {
     public static class S extends Service {
         static PowerManager.WakeLock wl;
         volatile boolean r;
-        MediaPlayer mp;
         AudioManager am;
         AudioFocusRequest af;
-        Handler hd;
         Thread th;
 
         @Override
@@ -89,55 +81,38 @@ public class A extends Activity {
                     .setCategory(Notification.CATEGORY_ALARM)
                     .setContentIntent(pi)
                     .build());
-            hd = new Handler(Looper.getMainLooper());
-            hd.postDelayed(this::stopSelf, 120000L);
-            AudioAttributes aa = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build();
             am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             af = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                    .setAudioAttributes(aa)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build())
                     .build();
             am.requestAudioFocus(af);
-            try {
-                Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-                if (u == null) u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-                mp = new MediaPlayer();
-                mp.setDataSource(this, u);
-                mp.setAudioAttributes(aa);
-                mp.setLooping(true);
-                mp.prepare();
-                mp.start();
-            } catch (Exception e) {
-                if (mp != null) { try { mp.release(); } catch (Exception ignored) {} mp = null; }
-                th = new Thread(() -> {
-                    ToneGenerator g = null;
-                    try {
-                        g = new ToneGenerator(AudioManager.STREAM_ALARM, 100);
-                        for (int k = 0; k < 120 && r; k++) {
-                            g.startTone(ToneGenerator.TONE_CDMA_MED_L, 140);
-                            Thread.sleep(220);
-                            if (!r) break;
-                            g.startTone(ToneGenerator.TONE_CDMA_MED_L, 140);
-                            Thread.sleep(780);
-                        }
-                    } catch (Exception ignored) {
-                    } finally {
-                        if (g != null) try { g.stopTone(); g.release(); } catch (Exception ignored) {}
-                        stopSelf();
+            th = new Thread(() -> {
+                ToneGenerator g = null;
+                try {
+                    g = new ToneGenerator(AudioManager.STREAM_ALARM, 100);
+                    for (int k = 0; k < 120 && r; k++) {
+                        g.startTone(ToneGenerator.TONE_CDMA_MED_L, 140);
+                        Thread.sleep(220);
+                        if (!r) break;
+                        g.startTone(ToneGenerator.TONE_CDMA_MED_L, 140);
+                        Thread.sleep(780);
                     }
-                });
-                th.start();
-            }
+                } catch (Exception ignored) {
+                } finally {
+                    if (g != null) try { g.stopTone(); g.release(); } catch (Exception ignored) {}
+                    stopSelf();
+                }
+            });
+            th.start();
             return START_NOT_STICKY;
         }
 
         @Override
         public void onDestroy() {
             r = false;
-            if (hd != null) hd.removeCallbacksAndMessages(null);
-            if (mp != null) { try { mp.stop(); mp.release(); } catch (Exception ignored) {} mp = null; }
             if (th != null) th.interrupt();
             if (am != null && af != null) am.abandonAudioFocusRequest(af);
             if (wl != null && wl.isHeld()) wl.release();
